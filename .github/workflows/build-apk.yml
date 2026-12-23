@@ -1,0 +1,2109 @@
+# «Джарвис»: весь проект в одном файле. GitHub сам создаст исходники и соберёт APK.
+name: Build APK
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.2'
+      - name: Создать проект
+        run: |
+          mkdir -p app/src/main/java/com/example/jarvisandroid app/src/main/res/drawable app/src/main/res/drawable-anydpi-v26
+          cat > settings.gradle <<'JARVIS_END'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+
+          rootProject.name = "JarvisAndroid"
+          include(":app")
+          JARVIS_END
+          cat > build.gradle <<'JARVIS_END'
+          plugins {
+              id 'com.android.application' version '8.2.2' apply false
+              id 'org.jetbrains.kotlin.android' version '1.9.22' apply false
+          }
+          JARVIS_END
+          cat > gradle.properties <<'JARVIS_END'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          kotlin.code.style=official
+          JARVIS_END
+          cat > app/build.gradle <<'JARVIS_END'
+          plugins {
+              id 'com.android.application'
+              id 'org.jetbrains.kotlin.android'
+          }
+
+          android {
+              namespace 'com.example.jarvisandroid'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId 'com.example.jarvisandroid'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = '17'
+              }
+          }
+
+          dependencies {
+              implementation("androidx.appcompat:appcompat:1.6.1")
+              implementation("androidx.activity:activity-ktx:1.8.0")
+          }
+          JARVIS_END
+          cat > app/src/main/AndroidManifest.xml <<'JARVIS_END'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+
+              <queries>
+                  <intent>
+                      <action android:name="android.intent.action.MAIN" />
+                      <category android:name="android.intent.category.LAUNCHER" />
+                  </intent>
+                  <intent>
+                      <action android:name="android.intent.action.TTS_SERVICE" />
+                  </intent>
+                  <intent>
+                      <action android:name="android.speech.RecognitionService" />
+                  </intent>
+              </queries>
+
+              <application
+                  android:allowBackup="true"
+                  android:icon="@drawable/ic_launcher"
+                  android:roundIcon="@drawable/ic_launcher"
+                  android:label="Джарвис"
+                  android:supportsRtl="true"
+                  android:theme="@style/Theme.AppCompat.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:configChanges="orientation|screenSize|keyboardHidden"
+                      android:windowSoftInputMode="adjustResize"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+
+          </manifest>
+          JARVIS_END
+          cat > app/src/main/java/com/example/jarvisandroid/MainActivity.kt <<'JARVIS_END'
+          package com.example.jarvisandroid
+
+          import android.Manifest
+          import android.animation.ValueAnimator
+          import android.content.Context
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.content.pm.ResolveInfo
+          import android.graphics.Canvas
+          import android.graphics.Color
+          import android.graphics.Paint
+          import android.graphics.RadialGradient
+          import android.graphics.RectF
+          import android.graphics.Shader
+          import android.graphics.Typeface
+          import android.graphics.drawable.GradientDrawable
+          import android.hardware.camera2.CameraCharacteristics
+          import android.hardware.camera2.CameraManager
+          import android.media.AudioManager
+          import android.net.Uri
+          import android.os.BatteryManager
+          import android.os.Bundle
+          import android.os.Handler
+          import android.os.Looper
+          import android.provider.AlarmClock
+          import android.provider.MediaStore
+          import android.provider.Settings
+          import android.speech.RecognitionListener
+          import android.speech.RecognizerIntent
+          import android.speech.SpeechRecognizer
+          import android.speech.tts.TextToSpeech
+          import android.speech.tts.UtteranceProgressListener
+          import android.text.InputType
+          import android.text.TextUtils
+          import android.view.Gravity
+          import android.view.View
+          import android.view.ViewGroup
+          import android.view.animation.LinearInterpolator
+          import android.view.inputmethod.EditorInfo
+          import android.view.inputmethod.InputMethodManager
+          import android.widget.AdapterView
+          import android.widget.ArrayAdapter
+          import android.widget.EditText
+          import android.widget.HorizontalScrollView
+          import android.widget.LinearLayout
+          import android.widget.ScrollView
+          import android.widget.SeekBar
+          import android.widget.Spinner
+          import android.widget.TextView
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.appcompat.app.AlertDialog
+          import androidx.appcompat.app.AppCompatActivity
+          import org.json.JSONArray
+          import org.json.JSONObject
+          import java.io.File
+          import java.io.IOException
+          import java.net.HttpURLConnection
+          import java.net.URL
+          import java.net.URLEncoder
+          import java.text.SimpleDateFormat
+          import java.util.Calendar
+          import java.util.Date
+          import java.util.Locale
+          import kotlin.math.PI
+          import kotlin.math.abs
+          import kotlin.math.cos
+          import kotlin.math.min
+          import kotlin.math.sin
+
+          private val RU = Locale("ru", "RU")
+          private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+          private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+          private val C_BG = Color.rgb(5, 9, 16)
+          private val C_PANEL = Color.rgb(13, 22, 36)
+          private val C_PANEL2 = Color.rgb(20, 33, 52)
+          private val C_LINE = Color.rgb(32, 62, 82)
+          private val C_CYAN = Color.rgb(94, 235, 255)
+          private val C_TEXT = Color.rgb(232, 244, 250)
+          private val C_MUTED = Color.rgb(140, 165, 185)
+          private val C_DARK = Color.rgb(4, 16, 24)
+          private val C_GREEN = Color.rgb(110, 255, 190)
+
+          data class ChatMessage(val role: String, val text: String, val time: Long)
+
+          data class CustomCommand(val phrases: String, val answer: String, val action: String, val param: String)
+
+          // Память: вся история диалогов, факты о пользователе, свои команды и настройки
+          class JarvisMemory(context: Context) {
+              private val prefs = context.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
+              private val historyFile = File(context.filesDir, "history.json")
+              val history = mutableListOf<ChatMessage>()
+              val facts = mutableListOf<String>()
+              val commands = mutableListOf<CustomCommand>()
+
+              init {
+                  try {
+                      if (historyFile.exists()) {
+                          val arr = JSONArray(historyFile.readText())
+                          for (i in 0 until arr.length()) {
+                              val o = arr.getJSONObject(i)
+                              history.add(ChatMessage(o.optString("role"), o.optString("text"), o.optLong("time")))
+                          }
+                      }
+                  } catch (e: Exception) {
+                      history.clear()
+                  }
+                  try {
+                      val arr = JSONArray(prefs.getString("facts", "[]") ?: "[]")
+                      for (i in 0 until arr.length()) facts.add(arr.getString(i))
+                  } catch (e: Exception) {
+                      facts.clear()
+                  }
+                  try {
+                      val arr = JSONArray(prefs.getString("commands", "[]") ?: "[]")
+                      for (i in 0 until arr.length()) {
+                          val o = arr.getJSONObject(i)
+                          commands.add(
+                              CustomCommand(o.optString("phrases"), o.optString("answer"), o.optString("action", "say"), o.optString("param"))
+                          )
+                      }
+                  } catch (e: Exception) {
+                      commands.clear()
+                  }
+              }
+
+              fun add(role: String, text: String) {
+                  history.add(ChatMessage(role, text, System.currentTimeMillis()))
+                  while (history.size > MAX_HISTORY) history.removeAt(0)
+                  saveHistory()
+              }
+
+              fun saveHistory() {
+                  val arr = JSONArray()
+                  for (m in history) {
+                      arr.put(JSONObject().put("role", m.role).put("text", m.text).put("time", m.time))
+                  }
+                  try {
+                      historyFile.writeText(arr.toString())
+                  } catch (e: IOException) {
+                      // нет места — история останется в памяти до перезапуска
+                  }
+              }
+
+              fun saveFacts() {
+                  val arr = JSONArray()
+                  for (f in facts) arr.put(f)
+                  prefs.edit().putString("facts", arr.toString()).apply()
+              }
+
+              fun saveCommands() {
+                  val arr = JSONArray()
+                  for (c in commands) {
+                      arr.put(JSONObject().put("phrases", c.phrases).put("answer", c.answer).put("action", c.action).put("param", c.param))
+                  }
+                  prefs.edit().putString("commands", arr.toString()).apply()
+              }
+
+              fun str(key: String, def: String = ""): String = prefs.getString(key, def) ?: def
+              fun putStr(key: String, value: String) = prefs.edit().putString(key, value).apply()
+              fun num(key: String, def: Float): Float = prefs.getFloat(key, def)
+              fun putNum(key: String, value: Float) = prefs.edit().putFloat(key, value).apply()
+              fun integer(key: String, def: Int): Int = prefs.getInt(key, def)
+              fun putInteger(key: String, value: Int) = prefs.edit().putInt(key, value).apply()
+
+              companion object {
+                  const val MAX_HISTORY = 2000
+              }
+          }
+
+          // Нейросеть через OpenAI-совместимый API (OpenRouter, Groq, Gemini)
+          object AiClient {
+              val names = arrayOf("OpenRouter (бесплатно)", "Groq (бесплатно, быстро)", "Google Gemini (бесплатно)")
+              val urls = arrayOf(
+                  "https://openrouter.ai/api/v1/chat/completions",
+                  "https://api.groq.com/openai/v1/chat/completions",
+                  "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+              )
+              val models = arrayOf("openrouter/free", "openai/gpt-oss-20b", "gemini-3.5-flash-lite")
+              val keyPages = arrayOf(
+                  "https://openrouter.ai/settings/keys",
+                  "https://console.groq.com/keys",
+                  "https://aistudio.google.com/apikey"
+              )
+
+              fun ask(provider: Int, key: String, model: String, messages: JSONArray): String {
+                  val p = provider.coerceIn(0, urls.size - 1)
+                  val conn = URL(urls[p]).openConnection() as HttpURLConnection
+                  try {
+                      conn.requestMethod = "POST"
+                      conn.connectTimeout = 15000
+                      conn.readTimeout = 60000
+                      conn.doOutput = true
+                      conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                      conn.setRequestProperty("Authorization", "Bearer " + key.trim())
+                      if (p == 0) {
+                          conn.setRequestProperty("HTTP-Referer", "https://github.com")
+                          conn.setRequestProperty("X-Title", "Jarvis Android")
+                      }
+                      val body = JSONObject()
+                          .put("model", model.ifBlank { models[p] })
+                          .put("messages", messages)
+                          .put("temperature", 0.7)
+                      if (p == 1) body.put("reasoning_effort", "low")
+                      conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                      val code = conn.responseCode
+                      val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                      val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                      if (code !in 200..299) {
+                          val reason = try {
+                              JSONObject(text).optJSONObject("error")?.optString("message")
+                          } catch (e: Exception) {
+                              null
+                          }
+                          throw IOException(explain(code) + if (reason.isNullOrBlank()) "" else " ($reason)")
+                      }
+                      val content = JSONObject(text).getJSONArray("choices").getJSONObject(0)
+                          .getJSONObject("message").optString("content", "")
+                      if (content.isBlank() || content == "null") throw IOException("Нейросеть прислала пустой ответ")
+                      return content.trim()
+                  } finally {
+                      conn.disconnect()
+                  }
+              }
+
+              private fun explain(code: Int): String = when (code) {
+                  400 -> "Неверный запрос — проверь название модели"
+                  401, 403 -> "Ключ не подошёл или сервис недоступен в твоей стране"
+                  402 -> "На аккаунте нет средств для этой модели"
+                  404 -> "Модель не найдена — проверь название"
+                  429 -> "Слишком много запросов, подожди минуту"
+                  else -> "Ошибка сервера $code"
+              }
+          }
+
+          // Аватар Джарвиса: светящееся ядро с кольцами, реагирует на голос
+          class JarvisAvatarView(context: Context) : View(context) {
+              enum class Mode { IDLE, LISTENING, THINKING, SPEAKING, HAPPY }
+
+              var mode = Mode.IDLE
+                  set(value) {
+                      field = value
+                      invalidate()
+                  }
+              var level = 0f
+
+              private var phase = 0f
+              private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                  textAlign = Paint.Align.CENTER
+                  typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                  color = Color.rgb(4, 16, 25)
+              }
+              private val oval = RectF()
+              private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                  duration = 6000
+                  repeatCount = ValueAnimator.INFINITE
+                  interpolator = LinearInterpolator()
+                  addUpdateListener {
+                      phase = it.animatedValue as Float
+                      invalidate()
+                  }
+              }
+
+              override fun onAttachedToWindow() {
+                  super.onAttachedToWindow()
+                  animator.start()
+              }
+
+              override fun onDetachedFromWindow() {
+                  animator.cancel()
+                  super.onDetachedFromWindow()
+              }
+
+              override fun onDraw(canvas: Canvas) {
+                  super.onDraw(canvas)
+                  val cx = width / 2f
+                  val cy = height / 2f
+                  val r = min(width, height) / 2f * 0.88f
+                  if (r <= 0f) return
+                  val accent = when (mode) {
+                      Mode.LISTENING -> Color.rgb(110, 255, 190)
+                      Mode.THINKING -> Color.rgb(165, 150, 255)
+                      Mode.HAPPY -> Color.rgb(255, 196, 92)
+                      else -> Color.rgb(94, 235, 255)
+                  }
+                  val speed = when (mode) {
+                      Mode.THINKING -> 4f
+                      Mode.LISTENING -> 2f
+                      Mode.HAPPY -> 3f
+                      Mode.SPEAKING -> 1.6f
+                      Mode.IDLE -> 1f
+                  }
+                  val t = phase * 2f * PI.toFloat()
+                  val pulse = when (mode) {
+                      Mode.LISTENING -> 0.25f + 0.75f * level
+                      Mode.SPEAKING -> 0.4f + 0.4f * abs(sin(t * 9f))
+                      Mode.HAPPY -> 0.5f + 0.5f * abs(sin(t * 6f))
+                      Mode.THINKING -> 0.35f + 0.2f * sin(t * 4f)
+                      Mode.IDLE -> 0.2f + 0.1f * sin(t * 2f)
+                  }
+                  val angle = phase * 360f * speed
+
+                  paint.shader = null
+                  paint.style = Paint.Style.FILL
+                  paint.color = accent
+                  paint.alpha = (30 + 70 * pulse).toInt().coerceIn(0, 255)
+                  canvas.drawCircle(cx, cy, r * (0.62f + 0.14f * pulse), paint)
+
+                  arc(canvas, cx, cy, r * 0.97f, r * 0.035f, angle, 120f, accent, 255)
+                  arc(canvas, cx, cy, r * 0.97f, r * 0.035f, angle + 180f, 45f, accent, 150)
+                  arc(canvas, cx, cy, r * 0.82f, r * 0.03f, -angle * 1.3f, 90f, Color.rgb(255, 196, 92), 210)
+                  arc(canvas, cx, cy, r * 0.82f, r * 0.03f, -angle * 1.3f + 200f, 60f, accent, 160)
+                  arc(canvas, cx, cy, r * 0.68f, r * 0.045f, angle * 2.2f, 75f, accent, 235)
+
+                  paint.style = Paint.Style.STROKE
+                  paint.strokeWidth = r * 0.012f
+                  paint.color = accent
+                  paint.alpha = 80
+                  val rotation = Math.toRadians((-angle * 0.15f).toDouble())
+                  for (i in 0 until 48) {
+                      val a = rotation + i * PI * 2 / 48
+                      val ca = cos(a).toFloat()
+                      val sa = sin(a).toFloat()
+                      canvas.drawLine(cx + ca * r, cy + sa * r, cx + ca * r * 1.06f, cy + sa * r * 1.06f, paint)
+                  }
+
+                  val coreR = r * (0.44f + 0.05f * pulse)
+                  paint.style = Paint.Style.FILL
+                  paint.alpha = 255
+                  paint.shader = RadialGradient(
+                      cx, cy - coreR * 0.15f, coreR,
+                      intArrayOf(Color.WHITE, accent, Color.rgb(8, 34, 52)),
+                      floatArrayOf(0f, 0.45f, 1f),
+                      Shader.TileMode.CLAMP
+                  )
+                  canvas.drawCircle(cx, cy, coreR, paint)
+                  paint.shader = null
+                  paint.style = Paint.Style.STROKE
+                  paint.strokeWidth = r * 0.02f
+                  paint.color = Color.rgb(8, 24, 37)
+                  canvas.drawCircle(cx, cy, coreR + r * 0.03f, paint)
+
+                  textPaint.textSize = coreR * 0.95f
+                  val baseline = cy - (textPaint.descent() + textPaint.ascent()) / 2f
+                  canvas.drawText("J", cx, baseline, textPaint)
+              }
+
+              private fun arc(canvas: Canvas, cx: Float, cy: Float, radius: Float, stroke: Float, start: Float, sweep: Float, color: Int, alpha: Int) {
+                  paint.shader = null
+                  paint.style = Paint.Style.STROKE
+                  paint.strokeCap = Paint.Cap.ROUND
+                  paint.strokeWidth = stroke
+                  paint.color = color
+                  paint.alpha = alpha
+                  oval.set(cx - radius, cy - radius, cx + radius, cy + radius)
+                  canvas.drawArc(oval, start, sweep, false, paint)
+              }
+          }
+
+          class MainActivity : AppCompatActivity() {
+
+              private lateinit var memory: JarvisMemory
+              private lateinit var tts: TextToSpeech
+              private var ttsReady = false
+              private var pitch = 1.0f
+              private var rate = 1.0f
+
+              private lateinit var avatar: JarvisAvatarView
+              private lateinit var statusView: TextView
+              private lateinit var aiBadge: TextView
+              private lateinit var chatScroll: ScrollView
+              private lateinit var chatList: LinearLayout
+              private lateinit var input: EditText
+              private lateinit var micButton: TextView
+
+              private var recognizer: SpeechRecognizer? = null
+              private var listening = false
+              private var thinking = false
+              private var useSystemRecognizer = false
+              private var torchOn = false
+              private var lastReply = ""
+              private val handler = Handler(Looper.getMainLooper())
+
+              private val speechLauncher = registerForActivityResult(
+                  ActivityResultContracts.StartActivityForResult()
+              ) { result ->
+                  resetMic()
+                  val recognized = if (result.resultCode == RESULT_OK) {
+                      result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+                  } else {
+                      null
+                  }
+                  if (recognized.isNullOrBlank()) setStatus("Речь не распознана") else handleCommand(recognized)
+              }
+
+              private val permissionLauncher = registerForActivityResult(
+                  ActivityResultContracts.RequestPermission()
+              ) { granted ->
+                  if (granted) startListening() else setStatus("Нужно разрешение на микрофон")
+              }
+
+              private val recognitionListener = object : RecognitionListener {
+                  override fun onReadyForSpeech(params: Bundle?) {}
+                  override fun onBeginningOfSpeech() {}
+                  override fun onRmsChanged(rmsdB: Float) {
+                      avatar.level = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+                  }
+                  override fun onBufferReceived(buffer: ByteArray?) {}
+                  override fun onEndOfSpeech() {
+                      if (listening) setStatus("Обрабатываю…")
+                  }
+                  override fun onError(error: Int) {
+                      if (!listening) return
+                      resetMic()
+                      when (error) {
+                          SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                              setStatus("Не расслышал. Нажми и скажи ещё раз")
+                          SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> setStatus("Нужно разрешение на микрофон")
+                          SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                              setStatus("Для распознавания речи нужен интернет")
+                          else -> {
+                              useSystemRecognizer = true
+                              startSystemRecognizer()
+                          }
+                      }
+                  }
+                  override fun onResults(results: Bundle?) {
+                      if (!listening) return
+                      resetMic()
+                      val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                      if (heard.isNullOrBlank()) setStatus("Речь не распознана") else handleCommand(heard)
+                  }
+                  override fun onPartialResults(partialResults: Bundle?) {
+                      val part = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                      if (!part.isNullOrBlank()) setStatus("«$part»")
+                  }
+                  override fun onEvent(eventType: Int, params: Bundle?) {}
+              }
+
+              private val builtInCatalog = listOf(
+                  "Приветствия" to "привет, здорова, хай, добрый вечер, салют",
+                  "Прощание" to "пока, до встречи, спокойной ночи, бывай",
+                  "Победа и радость" to "победа, ура, мы выиграли, у меня получилось",
+                  "Поддержка" to "мне грустно, я устал, проиграл, скучно",
+                  "Как дела" to "как дела, как настроение, что нового",
+                  "Кто ты" to "кто ты, как тебя зовут, кто тебя создал",
+                  "Время и дата" to "который час, какое сегодня число",
+                  "Запуск приложений и игр" to "открой телеграм, запусти игру майнкрафт",
+                  "Сайты и поиск" to "открой сайт vk.com, найди рецепт блинов, на ютубе котики",
+                  "Музыка, камера, звонки" to "включи музыку, сделай фото, позвони 112",
+                  "Фонарик" to "включи фонарик, выключи фонарик",
+                  "Громкость" to "громче, тише, выключи звук",
+                  "Таймер и будильник" to "таймер на 5 минут, разбуди в 7:30",
+                  "Калькулятор" to "сколько будет 12 умножить на 7",
+                  "Случайность" to "подбрось монетку, кинь кубик, случайное число от 1 до 10",
+                  "Развлечения" to "расскажи анекдот, интересный факт, сделай комплимент, подбодри",
+                  "Память" to "меня зовут Саша, запомни что я люблю пиццу, что ты помнишь, забудь всё",
+                  "Голос" to "голос выше, голос ниже, быстрее, медленнее, обычный голос",
+                  "Телефон" to "заряд батареи, настройки вайфай, погода, новости",
+                  "Управление" to "стоп, повтори, меню, покажи команды, очисти историю",
+                  "Нейросеть" to "любой вопрос, если в меню подключён ключ"
+              )
+
+              private val jokes = listOf(
+                  "Программист ставит на тумбочку два стакана: с водой — если захочет пить, и пустой — если не захочет.",
+                  "Оптимист видит стакан наполовину полным, пессимист — наполовину пустым, а инженер — стакан в два раза больше нужного.",
+                  "Если долго смотреть на чайник, он не закипит. А если отвернуться — убежит.",
+                  "— Алло, поддержка? Компьютер не включается. — Он в розетку включён? — А что, надо было?",
+                  "Кот лёг на клавиатуру и написал код лучше, чем я вчера.",
+                  "Я не ленивый. Я в режиме энергосбережения.",
+                  "Будильник — это устройство, которое помогает понять, насколько сильно ты любишь спать.",
+                  "Мой процессор греется только когда спрашивают смысл жизни. Ответ, кстати, сорок два.",
+                  "Купил умную колонку. Теперь в доме два умных — колонка и я. Колонка с этим не согласна.",
+                  "Почему роботы не боятся темноты? Потому что у них есть я и команда «включи фонарик»."
+              )
+
+              private val facts = listOf(
+                  "У осьминога три сердца и голубая кровь.",
+                  "Мёд не портится: в египетских гробницах находили съедобный мёд возрастом три тысячи лет.",
+                  "С точки зрения ботаники банан — это ягода, а клубника — нет.",
+                  "Свет от Солнца летит до Земли около восьми минут.",
+                  "Летом Эйфелева башня становится выше примерно на пятнадцать сантиметров из-за нагрева металла.",
+                  "Первым компьютерным багом была настоящая моль, застрявшая в реле компьютера в 1947 году.",
+                  "Сердце синего кита размером с небольшой автомобиль.",
+                  "Улитка может спать до трёх лет подряд."
+              )
+
+              private val compliments = listOf(
+                  "У тебя отличный вкус — ты же выбрал меня.",
+                  "С тобой приятно работать. Команды чёткие, цели великие.",
+                  "Если бы у меня было сердце, оно бы сейчас улыбалось.",
+                  "Ты умнее, чем думаешь. Я посчитал.",
+                  "Твоя энергия могла бы питать небольшой город."
+              )
+
+              private val motivation = listOf(
+                  "Каждый великий проект начинался с маленького шага. Сделай свой сегодня.",
+                  "Ошибки — это просто данные для следующей победы.",
+                  "Ты уже прошёл больше, чем думаешь. Не останавливайся.",
+                  "Даже Тони Старк начинал в пещере с коробкой деталей. У тебя всё получится.",
+                  "Дисциплина побеждает мотивацию. Начни — и настрой догонит."
+              )
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  memory = JarvisMemory(this)
+                  pitch = memory.num("pitch", 1.0f)
+                  rate = memory.num("rate", 1.0f)
+                  window.statusBarColor = C_BG
+                  window.navigationBarColor = C_BG
+                  buildUi()
+                  restoreChat()
+                  updateAiBadge()
+                  initTts()
+              }
+
+              private fun initTts() {
+                  tts = TextToSpeech(this) { status ->
+                      if (status == TextToSpeech.SUCCESS) {
+                          val result = tts.setLanguage(RU)
+                          if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+                              setStatus("В синтезаторе речи не установлен русский голос")
+                          } else {
+                              tts.setPitch(pitch)
+                              tts.setSpeechRate(rate)
+                              tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                                  override fun onStart(utteranceId: String?) {}
+                                  override fun onDone(utteranceId: String?) {
+                                      runOnUiThread { backToIdle() }
+                                  }
+                                  @Deprecated("Deprecated in Java")
+                                  override fun onError(utteranceId: String?) {
+                                      runOnUiThread { backToIdle() }
+                                  }
+                              })
+                              ttsReady = true
+                              speak("Джарвис готов")
+                          }
+                      } else {
+                          setStatus("TTS не инициализирован")
+                      }
+                  }
+              }
+
+              // ---------- интерфейс ----------
+
+              private fun buildUi() {
+                  val root = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setBackgroundColor(C_BG)
+                  }
+
+                  val top = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                      setPadding(dp(18), dp(14), dp(14), dp(2))
+                  }
+                  val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                  titles.addView(text("ДЖАРВИС", 20f, C_CYAN, true).apply { letterSpacing = 0.2f })
+                  aiBadge = text("", 12f, C_MUTED)
+                  titles.addView(aiBadge)
+                  top.addView(titles, LinearLayout.LayoutParams(0, WRAP, 1f))
+                  top.addView(iconButton("☰") { showMenu() }, LinearLayout.LayoutParams(dp(46), dp(46)))
+                  root.addView(top, LinearLayout.LayoutParams(MATCH, WRAP))
+
+                  avatar = JarvisAvatarView(this).apply {
+                      contentDescription = "Аватар Джарвиса. Нажми, чтобы говорить"
+                      setOnClickListener { onMicClick() }
+                  }
+                  root.addView(avatar, LinearLayout.LayoutParams(MATCH, dp(170)))
+
+                  statusView = text("Нажми на ядро или микрофон", 14f, C_MUTED).apply {
+                      gravity = Gravity.CENTER
+                      maxLines = 2
+                      ellipsize = TextUtils.TruncateAt.END
+                      setPadding(dp(20), 0, dp(20), dp(6))
+                  }
+                  root.addView(statusView, LinearLayout.LayoutParams(MATCH, WRAP))
+
+                  chatList = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(dp(14), dp(4), dp(14), dp(10))
+                  }
+                  chatScroll = ScrollView(this).apply {
+                      isFillViewport = true
+                      addView(chatList)
+                  }
+                  root.addView(chatScroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
+
+                  val chips = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      setPadding(dp(12), dp(6), dp(12), dp(6))
+                  }
+                  listOf("Привет", "Что умеешь?", "Который час", "Анекдот", "Фонарик", "Таймер 5 минут", "Победа!", "Монетка", "Что ты помнишь")
+                      .forEach { label -> chips.addView(chip(label) { handleCommand(label) }) }
+                  val chipsScroll = HorizontalScrollView(this).apply {
+                      isHorizontalScrollBarEnabled = false
+                      addView(chips)
+                  }
+                  root.addView(chipsScroll, LinearLayout.LayoutParams(MATCH, WRAP))
+
+                  val bottom = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                      setPadding(dp(12), dp(6), dp(12), dp(14))
+                  }
+                  input = EditText(this).apply {
+                      hint = "Напиши команду…"
+                      setHintTextColor(C_MUTED)
+                      setTextColor(C_TEXT)
+                      textSize = 15f
+                      background = rounded(C_PANEL, 24, C_LINE)
+                      setPadding(dp(16), dp(12), dp(16), dp(12))
+                      inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                      imeOptions = EditorInfo.IME_ACTION_SEND
+                      maxLines = 1
+                      setOnEditorActionListener { _, actionId, _ ->
+                          if (actionId == EditorInfo.IME_ACTION_SEND) {
+                              sendTyped()
+                              true
+                          } else {
+                              false
+                          }
+                      }
+                  }
+                  bottom.addView(input, LinearLayout.LayoutParams(0, WRAP, 1f))
+                  bottom.addView(
+                      iconButton("➤") { sendTyped() },
+                      LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(8) }
+                  )
+                  micButton = iconButton("🎤") { onMicClick() }.apply {
+                      background = rounded(C_CYAN, 30)
+                      textSize = 22f
+                  }
+                  bottom.addView(micButton, LinearLayout.LayoutParams(dp(58), dp(58)).apply { marginStart = dp(8) })
+                  root.addView(bottom, LinearLayout.LayoutParams(MATCH, WRAP))
+
+                  setContentView(root)
+              }
+
+              private fun text(value: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+                  text = value
+                  textSize = size
+                  setTextColor(color)
+                  if (bold) setTypeface(typeface, Typeface.BOLD)
+                  setLineSpacing(0f, 1.15f)
+              }
+
+              private fun iconButton(label: String, onClick: () -> Unit) = TextView(this).apply {
+                  text = label
+                  textSize = 18f
+                  gravity = Gravity.CENTER
+                  setTextColor(C_TEXT)
+                  background = rounded(C_PANEL, 24, C_LINE)
+                  setOnClickListener { onClick() }
+              }
+
+              private fun chip(label: String, onClick: () -> Unit) = TextView(this).apply {
+                  text = label
+                  textSize = 13f
+                  setTextColor(C_CYAN)
+                  background = rounded(C_PANEL, 18, C_LINE)
+                  setPadding(dp(14), dp(8), dp(14), dp(8))
+                  setOnClickListener { onClick() }
+                  layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(8) }
+              }
+
+              private fun actionButton(label: String, filled: Boolean = false, onClick: () -> Unit) = TextView(this).apply {
+                  text = label
+                  textSize = 15f
+                  gravity = Gravity.CENTER
+                  setTypeface(typeface, Typeface.BOLD)
+                  setTextColor(if (filled) C_DARK else C_TEXT)
+                  background = if (filled) rounded(C_CYAN, 14) else rounded(C_PANEL2, 14, C_LINE)
+                  setPadding(dp(14), dp(12), dp(14), dp(12))
+                  setOnClickListener { onClick() }
+                  layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) }
+              }
+
+              private fun field(hintText: String, value: String = "", multiline: Boolean = false) = EditText(this).apply {
+                  hint = hintText
+                  setText(value)
+                  setTextColor(C_TEXT)
+                  setHintTextColor(C_MUTED)
+                  textSize = 15f
+                  background = rounded(C_BG, 12, C_LINE)
+                  setPadding(dp(12), dp(10), dp(12), dp(10))
+                  inputType = if (multiline) {
+                      InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                  } else {
+                      InputType.TYPE_CLASS_TEXT
+                  }
+                  layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) }
+              }
+
+              private fun caption(value: String) = text(value, 12f, C_MUTED).apply {
+                  layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) }
+              }
+
+              private fun commandRow(title: String, sub: String, onClick: () -> Unit) = LinearLayout(this).apply {
+                  orientation = LinearLayout.VERTICAL
+                  background = rounded(C_PANEL2, 14, C_LINE)
+                  setPadding(dp(14), dp(10), dp(14), dp(10))
+                  addView(text(title, 15f, C_TEXT, true))
+                  addView(text(sub, 12f, C_MUTED))
+                  setOnClickListener { onClick() }
+                  layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) }
+              }
+
+              private fun rounded(color: Int, radius: Int, stroke: Int? = null) = GradientDrawable().apply {
+                  setColor(color)
+                  cornerRadius = dp(radius).toFloat()
+                  if (stroke != null) setStroke(dp(1), stroke)
+              }
+
+              private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+              private fun setStatus(value: String) {
+                  statusView.text = value
+              }
+
+              private fun sheet(title: String, fill: (LinearLayout, () -> Unit) -> Unit) {
+                  val box = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(dp(20), dp(20), dp(20), dp(16))
+                  }
+                  box.addView(text(title, 20f, C_TEXT, true))
+                  val scroll = ScrollView(this).apply { addView(box) }
+                  val dialog = AlertDialog.Builder(this).setView(scroll).create()
+                  fill(box) { dialog.dismiss() }
+                  box.addView(actionButton("Закрыть") { dialog.dismiss() })
+                  dialog.window?.setBackgroundDrawable(rounded(C_PANEL, 22, C_LINE))
+                  dialog.show()
+              }
+
+              // ---------- меню ----------
+
+              private fun showMenu() = sheet("Меню Джарвиса") { box, close ->
+                  fun item(icon: String, title: String, sub: String, action: () -> Unit) {
+                      val row = LinearLayout(this).apply {
+                          orientation = LinearLayout.HORIZONTAL
+                          gravity = Gravity.CENTER_VERTICAL
+                          background = rounded(C_PANEL2, 16, C_LINE)
+                          setPadding(dp(14), dp(12), dp(14), dp(12))
+                          setOnClickListener {
+                              close()
+                              action()
+                          }
+                      }
+                      row.addView(text(icon, 22f, C_TEXT), LinearLayout.LayoutParams(dp(42), WRAP))
+                      val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                      col.addView(text(title, 16f, C_TEXT, true))
+                      col.addView(text(sub, 12f, C_MUTED))
+                      row.addView(col, LinearLayout.LayoutParams(0, WRAP, 1f))
+                      row.addView(text("›", 24f, C_CYAN))
+                      box.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
+                  }
+                  item("📜", "Команды", "Все команды, свои команды, переписать любую") { showCommands() }
+                  item("🧠", "Память", "История диалогов и факты о тебе") { showMemory() }
+                  item("🎙", "Голос", "Тон и скорость речи") { showVoice() }
+                  item("✨", "Нейросеть", if (aiEnabled()) "Подключена · сменить ключ" else "Подключить ключ — станет умнее") { showAi() }
+                  item("🧹", "Очистить чат", "Удалить историю переписки") {
+                      clearHistory()
+                      setStatus("История очищена")
+                  }
+                  item("ℹ", "О Джарвисе", "Версия и советы") {
+                      sheet("О Джарвисе") { b, _ ->
+                          b.addView(caption("Джарвис 2.0 — голосовой ассистент на Kotlin.\n\nНажми на светящееся ядро или 🎤 и говори. Можно и писать в поле внизу.\n\nВ «Командах» можно добавить свои фразы и ответы или переписать любую встроенную команду: свои срабатывают первыми.\n\nДжарвис помнит всю переписку (до ${JarvisMemory.MAX_HISTORY} сообщений) и факты, которые ты просишь запомнить. С нейросетью он учитывает их в ответах."))
+                      }
+                  }
+              }
+
+              private fun showCommands() = sheet("Команды") { box, close ->
+                  box.addView(caption("Свои команды срабатывают первыми — так можно переписать любую встроенную."))
+                  box.addView(actionButton("＋ Новая команда", true) {
+                      close()
+                      editCommand(-1, "")
+                  })
+                  if (memory.commands.isEmpty()) box.addView(caption("Своих команд пока нет."))
+                  memory.commands.forEachIndexed { index, cmd ->
+                      box.addView(commandRow(cmd.phrases, describe(cmd)) {
+                          close()
+                          editCommand(index, "")
+                      })
+                  }
+                  box.addView(caption("ВСТРОЕННЫЕ · нажми, чтобы переписать"))
+                  builtInCatalog.forEach { (title, examples) ->
+                      box.addView(commandRow(title, examples) {
+                          close()
+                          editCommand(-1, examples.substringBefore(",").trim())
+                      })
+                  }
+              }
+
+              private fun describe(cmd: CustomCommand): String = when (cmd.action) {
+                  "app" -> "Открывает приложение: ${cmd.param}"
+                  "url" -> "Открывает сайт: ${cmd.param}"
+                  else -> "Ответ: ${cmd.answer}"
+              }
+
+              private fun editCommand(index: Int, preset: String) {
+                  val existing = memory.commands.getOrNull(index)
+                  sheet(if (existing == null) "Новая команда" else "Изменить команду") { box, close ->
+                      box.addView(caption("Фразы через запятую — Джарвис отреагирует на любую"))
+                      val phrases = field("например: привет, здорова", existing?.phrases ?: preset)
+                      box.addView(phrases)
+                      box.addView(caption("Что ответить"))
+                      val answer = field("например: Здорова, босс!", existing?.answer ?: "", true)
+                      box.addView(answer)
+                      box.addView(caption("Действие"))
+                      val codes = arrayOf("say", "app", "url")
+                      val spinner = Spinner(this).apply {
+                          adapter = ArrayAdapter(
+                              this@MainActivity,
+                              android.R.layout.simple_spinner_dropdown_item,
+                              arrayOf("Только ответить", "Открыть приложение", "Открыть сайт")
+                          )
+                          setSelection(codes.indexOf(existing?.action ?: "say").coerceAtLeast(0))
+                      }
+                      box.addView(spinner)
+                      val param = field("название приложения или адрес сайта", existing?.param ?: "")
+                      box.addView(param)
+                      box.addView(actionButton("Сохранить", true) {
+                          val p = phrases.text.toString().trim()
+                          if (p.isEmpty()) {
+                              phrases.error = "Впиши хотя бы одну фразу"
+                          } else {
+                              val cmd = CustomCommand(
+                                  p,
+                                  answer.text.toString().trim(),
+                                  codes[spinner.selectedItemPosition.coerceIn(0, 2)],
+                                  param.text.toString().trim()
+                              )
+                              if (existing == null) memory.commands.add(cmd) else memory.commands[index] = cmd
+                              memory.saveCommands()
+                              close()
+                              setStatus("Команда сохранена: $p")
+                          }
+                      })
+                      if (existing != null) {
+                          box.addView(actionButton("Удалить команду") {
+                              memory.commands.removeAt(index)
+                              memory.saveCommands()
+                              close()
+                              setStatus("Команда удалена")
+                          })
+                      }
+                  }
+              }
+
+              private fun showMemory() = sheet("Память") { box, close ->
+                  val name = memory.str("name")
+                  box.addView(caption("Имя: " + name.ifBlank { "не знаю — скажи «меня зовут …»" }))
+                  box.addView(caption("Сообщений в истории: ${memory.history.size} из ${JarvisMemory.MAX_HISTORY}"))
+                  box.addView(caption("ФАКТЫ · нажми, чтобы забыть"))
+                  if (memory.facts.isEmpty()) box.addView(caption("Пока пусто. Скажи: «запомни, что я люблю пиццу»."))
+                  memory.facts.toList().forEach { fact ->
+                      box.addView(commandRow(fact, "забыть") {
+                          memory.facts.remove(fact)
+                          memory.saveFacts()
+                          close()
+                          showMemory()
+                      })
+                  }
+                  box.addView(caption("ИСТОРИЯ ДИАЛОГОВ"))
+                  val fmt = SimpleDateFormat("dd.MM HH:mm", RU)
+                  memory.history.takeLast(150).forEach { m ->
+                      val who = if (m.role == "user") "Вы" else "Джарвис"
+                      box.addView(text("${fmt.format(Date(m.time))} · $who\n${m.text}", 13f, if (m.role == "user") C_TEXT else C_CYAN).apply {
+                          setPadding(0, dp(8), 0, 0)
+                          setTextIsSelectable(true)
+                      })
+                  }
+                  box.addView(actionButton("Поделиться историей") { shareHistory() })
+                  box.addView(actionButton("Забыть все факты") {
+                      memory.facts.clear()
+                      memory.saveFacts()
+                      memory.putStr("name", "")
+                      close()
+                      setStatus("Факты забыты")
+                  })
+                  box.addView(actionButton("Очистить историю") {
+                      clearHistory()
+                      close()
+                  })
+              }
+
+              private fun showVoice() = sheet("Голос") { box, _ ->
+                  val pitchLabel = caption("")
+                  val rateLabel = caption("")
+                  fun refresh() {
+                      pitchLabel.text = "Тон: " + String.format(Locale.US, "%.1f", pitch)
+                      rateLabel.text = "Скорость: " + String.format(Locale.US, "%.1f", rate)
+                  }
+                  fun slider(value: Float, onChange: (Float) -> Unit) = SeekBar(this).apply {
+                      max = 150
+                      progress = ((value - 0.5f) * 100).toInt().coerceIn(0, 150)
+                      setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                          override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                              if (fromUser) onChange(0.5f + progress / 100f)
+                          }
+                          override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                          override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                      })
+                  }
+                  val pitchBar = slider(pitch) {
+                      pitch = it
+                      applyVoice()
+                      refresh()
+                  }
+                  val rateBar = slider(rate) {
+                      rate = it
+                      applyVoice()
+                      refresh()
+                  }
+                  box.addView(pitchLabel)
+                  box.addView(pitchBar)
+                  box.addView(rateLabel)
+                  box.addView(rateBar)
+                  refresh()
+                  box.addView(actionButton("▶ Проверить голос", true) { speak("Так звучит мой голос. Все системы в норме.") })
+                  box.addView(actionButton("Сбросить") {
+                      pitch = 1.0f
+                      rate = 1.0f
+                      applyVoice()
+                      pitchBar.progress = 50
+                      rateBar.progress = 50
+                      refresh()
+                  })
+              }
+
+              private fun showAi() = sheet("Нейросеть") { box, close ->
+                  box.addView(caption("С ключом Джарвис отвечает на любые вопросы, помнит контекст разговора и твои факты. Ключ хранится только в этом телефоне."))
+                  box.addView(caption("Сервис"))
+                  val saved = memory.integer("ai_provider", 0).coerceIn(0, 2)
+                  val spinner = Spinner(this).apply {
+                      adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, AiClient.names)
+                      setSelection(saved)
+                  }
+                  box.addView(spinner)
+                  box.addView(caption("Ключ (API key)"))
+                  val key = field("вставь ключ сюда", memory.str("ai_key")).apply {
+                      inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                  }
+                  box.addView(key)
+                  box.addView(caption("Модель (можно не трогать)"))
+                  val model = field("модель", memory.str("ai_model").ifBlank { AiClient.models[saved] })
+                  box.addView(model)
+                  spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                      override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                          val current = model.text.toString().trim()
+                          if (current.isEmpty() || AiClient.models.contains(current)) model.setText(AiClient.models[position])
+                      }
+                      override fun onNothingSelected(parent: AdapterView<*>?) {}
+                  }
+                  box.addView(actionButton("🔑 Получить ключ (откроется сайт)") {
+                      openLink(AiClient.keyPages[spinner.selectedItemPosition.coerceIn(0, 2)])
+                  })
+                  box.addView(caption("OpenRouter: войди → Create API key → ключ sk-or-…\nGroq: войди → Create API Key → ключ gsk_…\nGemini: войди в Google → Create API key → ключ AIza…\nНе работает один — попробуй другой."))
+                  val result = caption("")
+                  box.addView(actionButton("Сохранить и проверить", true) {
+                      val p = spinner.selectedItemPosition.coerceIn(0, 2)
+                      memory.putInteger("ai_provider", p)
+                      memory.putStr("ai_key", key.text.toString().trim())
+                      memory.putStr("ai_model", model.text.toString().trim())
+                      updateAiBadge()
+                      if (key.text.isBlank()) {
+                          result.text = "Ключ пустой — нейросеть выключена."
+                      } else {
+                          result.text = "Проверяю связь…"
+                          val msgs = JSONArray().put(
+                              JSONObject().put("role", "user").put("content", "Ответь одной короткой фразой по-русски: связь установлена.")
+                          )
+                          val k = memory.str("ai_key")
+                          val m = memory.str("ai_model")
+                          Thread {
+                              val answer = try {
+                                  "✅ Работает! Ответ: " + AiClient.ask(p, k, m, msgs)
+                              } catch (e: Exception) {
+                                  "❌ " + (e.message ?: "ошибка")
+                              }
+                              runOnUiThread { result.text = answer }
+                          }.start()
+                      }
+                  })
+                  box.addView(result)
+                  box.addView(actionButton("Отключить нейросеть") {
+                      memory.putStr("ai_key", "")
+                      updateAiBadge()
+                      close()
+                      setStatus("Нейросеть отключена")
+                  })
+              }
+
+              private fun updateAiBadge() {
+                  val on = aiEnabled()
+                  aiBadge.text = if (on) {
+                      "● нейросеть: " + AiClient.names[memory.integer("ai_provider", 0).coerceIn(0, 2)].substringBefore(" (")
+                  } else {
+                      "○ офлайн-режим · меню ☰ → Нейросеть"
+                  }
+                  aiBadge.setTextColor(if (on) C_GREEN else C_MUTED)
+              }
+
+              // ---------- чат ----------
+
+              private fun restoreChat() {
+                  val recent = memory.history.takeLast(60)
+                  if (recent.isEmpty()) showWelcome() else recent.forEach { addBubble(it.role, it.text) }
+              }
+
+              private fun showWelcome() {
+                  addBubble("assistant", "Привет! Я Джарвис. Нажми на ядро или 🎤 и говори, или напиши команду. В меню ☰ — команды, память, голос и нейросеть.")
+              }
+
+              private fun addMessage(role: String, value: String) {
+                  memory.add(role, value)
+                  addBubble(role, value)
+              }
+
+              private fun addBubble(role: String, value: String) {
+                  val isUser = role == "user"
+                  val bubble = TextView(this).apply {
+                      text = value
+                      textSize = 15f
+                      setTextColor(if (isUser) C_DARK else C_TEXT)
+                      background = if (isUser) rounded(C_CYAN, 18) else rounded(C_PANEL, 18, C_LINE)
+                      setPadding(dp(14), dp(10), dp(14), dp(10))
+                      maxWidth = (resources.displayMetrics.widthPixels * 0.78f).toInt()
+                      setLineSpacing(0f, 1.15f)
+                  }
+                  val lp = LinearLayout.LayoutParams(WRAP, WRAP).apply {
+                      topMargin = dp(8)
+                      gravity = if (isUser) Gravity.END else Gravity.START
+                  }
+                  chatList.addView(bubble, lp)
+                  while (chatList.childCount > 120) chatList.removeViewAt(0)
+                  chatScroll.post { chatScroll.smoothScrollTo(0, chatList.height) }
+              }
+
+              private fun clearHistory() {
+                  memory.history.clear()
+                  memory.saveHistory()
+                  chatList.removeAllViews()
+                  showWelcome()
+              }
+
+              private fun shareHistory() {
+                  val fmt = SimpleDateFormat("dd.MM.yyyy HH:mm", RU)
+                  val body = memory.history.takeLast(500).joinToString("\n") {
+                      "[${fmt.format(Date(it.time))}] ${if (it.role == "user") "Вы" else "Джарвис"}: ${it.text}"
+                  }
+                  if (body.isBlank()) {
+                      setStatus("История пуста")
+                      return
+                  }
+                  val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, body)
+                  startActivity(Intent.createChooser(send, "История с Джарвисом"))
+              }
+
+              private fun sendTyped() {
+                  val value = input.text.toString().trim()
+                  if (value.isEmpty()) return
+                  input.setText("")
+                  (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                      .hideSoftInputFromWindow(input.windowToken, 0)
+                  handleCommand(value)
+              }
+
+              // ---------- распознавание речи ----------
+
+              private fun onMicClick() {
+                  if (listening) {
+                      stopListening()
+                      return
+                  }
+                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                      startListening()
+                  } else {
+                      permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                  }
+              }
+
+              private fun recognizerIntent() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                  putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                  putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+                  putExtra(RecognizerIntent.EXTRA_PROMPT, "Скажи команду")
+                  putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                  putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                  putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+              }
+
+              private fun startListening() {
+                  if (ttsReady) tts.stop()
+                  if (useSystemRecognizer || !SpeechRecognizer.isRecognitionAvailable(this)) {
+                      startSystemRecognizer()
+                      return
+                  }
+                  try {
+                      val rec = recognizer ?: SpeechRecognizer.createSpeechRecognizer(this).also {
+                          it.setRecognitionListener(recognitionListener)
+                          recognizer = it
+                      }
+                      listening = true
+                      avatar.level = 0f
+                      avatar.mode = JarvisAvatarView.Mode.LISTENING
+                      micButton.text = "■"
+                      setStatus("Слушаю…")
+                      rec.startListening(recognizerIntent())
+                  } catch (e: Exception) {
+                      useSystemRecognizer = true
+                      startSystemRecognizer()
+                  }
+              }
+
+              private fun startSystemRecognizer() {
+                  resetMic()
+                  try {
+                      speechLauncher.launch(recognizerIntent())
+                  } catch (e: Exception) {
+                      setStatus("Нет распознавания речи: ${e.message}")
+                  }
+              }
+
+              private fun stopListening() {
+                  listening = false
+                  recognizer?.cancel()
+                  resetMic()
+                  setStatus("Отменено")
+              }
+
+              private fun resetMic() {
+                  listening = false
+                  micButton.text = "🎤"
+                  backToIdle()
+              }
+
+              private fun backToIdle() {
+                  if (!listening && !thinking) avatar.mode = JarvisAvatarView.Mode.IDLE
+              }
+
+              // ---------- речь ----------
+
+              private fun reply(value: String, happy: Boolean = false) {
+                  lastReply = value
+                  addMessage("assistant", value)
+                  avatar.mode = if (happy) JarvisAvatarView.Mode.HAPPY else JarvisAvatarView.Mode.SPEAKING
+                  speak(value)
+              }
+
+              private fun speak(value: String) {
+                  setStatus(value)
+                  if (ttsReady) {
+                      tts.speak(value.take(3900), TextToSpeech.QUEUE_FLUSH, null, "jarvis")
+                  } else {
+                      handler.postDelayed({ backToIdle() }, 1500)
+                  }
+              }
+
+              private fun applyVoice() {
+                  pitch = pitch.coerceIn(0.5f, 2.0f)
+                  rate = rate.coerceIn(0.5f, 2.0f)
+                  memory.putNum("pitch", pitch)
+                  memory.putNum("rate", rate)
+                  if (ttsReady) {
+                      tts.setPitch(pitch)
+                      tts.setSpeechRate(rate)
+                  }
+              }
+
+              // ---------- команды ----------
+
+              private fun normalize(value: String): String {
+                  var t = value.lowercase(RU).replace('ё', 'е')
+                  t = t.replace(Regex("(\\d),(\\d)"), "\$1.\$2")
+                  t = t.replace('×', '*').replace('÷', '/')
+                  t = t.replace(Regex("[^a-zа-я0-9:.+*/\\- ]"), " ")
+                  t = t.replace(Regex("\\s+"), " ").trim().trim('.').trim()
+                  for (prefix in listOf("окей джарвис", "ок джарвис", "эй джарвис", "слушай джарвис", "джарвис")) {
+                      if (t.startsWith(prefix)) {
+                          t = t.removePrefix(prefix).trim()
+                          break
+                      }
+                  }
+                  return " $t ".replace(" пожалуйста ", " ").replace(" плиз ", " ").trim()
+              }
+
+              // целое слово или фраза
+              private fun has(c: String, vararg items: String) = items.any { " $c ".contains(" $it ") }
+
+              // начало слова: «спасиб» найдёт «спасибо»
+              private fun starts(c: String, vararg items: String) = items.any { " $c".contains(" $it") }
+
+              private fun after(c: String, vararg words: String): String? {
+                  val s = " $c"
+                  for (w in words) {
+                      val i = s.indexOf(" $w")
+                      if (i >= 0) return s.substring(i + w.length + 1).trim()
+                  }
+                  return null
+              }
+
+              private fun nameOr(def: String) = memory.str("name").ifBlank { def }
+
+              private fun aiEnabled() = memory.str("ai_key").isNotBlank()
+
+              private fun handleCommand(raw: String) {
+                  val original = raw.trim()
+                  if (original.isEmpty()) return
+                  addMessage("user", original)
+                  val c = normalize(original)
+                  if (c.isEmpty()) {
+                      reply("Слушаю, ${nameOr("сэр")}.")
+                      return
+                  }
+                  val custom = findCustom(c)
+                  if (custom != null) {
+                      runCustom(custom)
+                      return
+                  }
+                  if (!builtIn(c)) askAi(c)
+              }
+
+              private fun findCustom(c: String): CustomCommand? = memory.commands.firstOrNull { cmd ->
+                  cmd.phrases.split(',', ';', '\n').map { normalize(it) }.filter { it.isNotEmpty() }.any { p -> c == p || has(c, p) }
+              }
+
+              private fun runCustom(cmd: CustomCommand) {
+                  when (cmd.action) {
+                      "app" -> launchAppByName(normalize(cmd.param), cmd.answer.ifBlank { null })
+                      "url" -> openUrl(fixUrl(cmd.param), cmd.answer.ifBlank { "Открываю." })
+                      else -> reply(cmd.answer.ifBlank { "Готово." })
+                  }
+              }
+
+              private fun builtIn(c: String): Boolean {
+                  // управление речью
+                  if (has(c, "стоп", "хватит", "замолчи", "тихо", "молчи", "заткнись", "отмена")) {
+                      if (ttsReady) tts.stop()
+                      addMessage("assistant", "Молчу.")
+                      setStatus("Молчу.")
+                      backToIdle()
+                      return true
+                  }
+                  if (starts(c, "повтори")) {
+                      reply(lastReply.ifBlank { "Я ещё ничего не говорил." })
+                      return true
+                  }
+
+                  // разделы приложения
+                  if (has(c, "меню", "открой меню", "покажи меню")) {
+                      showMenu(); reply("Открываю меню."); return true
+                  }
+                  if (has(c, "покажи команды", "список команд", "мои команды", "все команды")) {
+                      showCommands(); reply("Вот все мои команды."); return true
+                  }
+                  if (starts(c, "настройки голоса", "настрой голос")) {
+                      showVoice(); reply("Настройки голоса."); return true
+                  }
+                  if (starts(c, "подключи нейросеть", "настройки нейросети", "нейросеть")) {
+                      showAi(); reply("Открываю настройки нейросети."); return true
+                  }
+
+                  // голос
+                  if (starts(c, "голос выше", "выше голос", "повыше")) {
+                      pitch += 0.1f; applyVoice(); reply("Голос выше."); return true
+                  }
+                  if (starts(c, "голос ниже", "ниже голос", "пониже")) {
+                      pitch -= 0.1f; applyVoice(); reply("Голос ниже."); return true
+                  }
+                  if (starts(c, "быстрее", "говори быстрее")) {
+                      rate += 0.1f; applyVoice(); reply("Говорю быстрее."); return true
+                  }
+                  if (starts(c, "медленнее", "помедленнее", "говори медленнее")) {
+                      rate -= 0.1f; applyVoice(); reply("Говорю медленнее."); return true
+                  }
+                  if (starts(c, "обычный голос", "сброс голоса", "сбрось голос", "нормальный голос")) {
+                      pitch = 1.0f; rate = 1.0f; applyVoice(); reply("Обычный голос."); return true
+                  }
+
+                  // память
+                  Regex("(?:меня зовут|зови меня|мое имя) ([a-zа-я-]+)").find(c)?.let { m ->
+                      val name = m.groupValues[1].replaceFirstChar { it.titlecase(RU) }
+                      memory.putStr("name", name)
+                      reply("Приятно познакомиться, $name! Запомнил.")
+                      return true
+                  }
+                  if (has(c, "как меня зовут", "ты знаешь как меня зовут", "кто я")) {
+                      val name = memory.str("name")
+                      reply(if (name.isBlank()) "Ты ещё не представился. Скажи: «меня зовут» и имя." else "Тебя зовут $name. Я помню.")
+                      return true
+                  }
+                  if (starts(c, "запомни")) {
+                      val fact = (after(c, "запомни") ?: "").removePrefix("что ").trim()
+                      if (fact.isEmpty()) {
+                          reply("Что запомнить? Скажи: «запомни, что …».")
+                      } else {
+                          memory.facts.add(fact)
+                          memory.saveFacts()
+                          reply("Запомнил: $fact.")
+                      }
+                      return true
+                  }
+                  if (has(c, "что ты помнишь", "что ты обо мне знаешь", "что ты знаешь обо мне", "что ты запомнил")) {
+                      val parts = mutableListOf<String>()
+                      val name = memory.str("name")
+                      if (name.isNotBlank()) parts.add("тебя зовут $name")
+                      parts.addAll(memory.facts.takeLast(10))
+                      reply(
+                          if (parts.isEmpty()) "Пока ничего особенного. Скажи: «запомни, что …»."
+                          else "Я помню: " + parts.joinToString("; ") + ". И всю нашу переписку — ${memory.history.size} сообщений."
+                      )
+                      return true
+                  }
+                  if (starts(c, "забудь все", "забудь меня", "сотри память")) {
+                      memory.facts.clear()
+                      memory.saveFacts()
+                      memory.putStr("name", "")
+                      reply("Готово, факты стёрты. Переписку можно очистить в меню.")
+                      return true
+                  }
+                  if (starts(c, "очисти историю", "удали историю", "очисти чат")) {
+                      clearHistory()
+                      reply("История очищена.")
+                      return true
+                  }
+                  if (!aiEnabled() && has(c, "о чем мы говорили", "что я говорил", "что я спрашивал")) {
+                      val recent = memory.history.filter { it.role == "user" }.dropLast(1).takeLast(5).map { it.text }
+                      reply(if (recent.isEmpty()) "Мы только начали разговор." else "Недавно ты говорил: " + recent.joinToString("; ") + ".")
+                      return true
+                  }
+
+                  // таймер и будильник
+                  if (starts(c, "таймер", "засеки")) {
+                      val seconds = parseDuration(c)
+                      if (seconds <= 0) {
+                          reply("На сколько поставить таймер? Например: «таймер на 5 минут».")
+                      } else {
+                          val intent = Intent(AlarmClock.ACTION_SET_TIMER)
+                              .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+                              .putExtra(AlarmClock.EXTRA_MESSAGE, "Джарвис")
+                              .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                          startSafe(intent, "Таймер на ${humanDuration(seconds)} запущен.", "Не нашёл приложение часов для таймера.")
+                      }
+                      return true
+                  }
+                  if (starts(c, "будильник", "разбуди")) {
+                      val m = Regex("(\\d{1,2})(?:[:. ](\\d{2}))?").find(c)
+                      if (m == null) {
+                          startSafe(Intent(AlarmClock.ACTION_SHOW_ALARMS), "Открываю будильники.", "Не нашёл приложение часов.")
+                          return true
+                      }
+                      var hour = m.groupValues[1].toInt()
+                      val minute = m.groupValues[2].toIntOrNull() ?: 0
+                      if (starts(c, "вечера", "дня") && hour < 12) hour += 12
+                      if (hour > 23 || minute > 59) {
+                          reply("Не понял время. Скажи, например: «разбуди в 7:30».")
+                          return true
+                      }
+                      val intent = Intent(AlarmClock.ACTION_SET_ALARM)
+                          .putExtra(AlarmClock.EXTRA_HOUR, hour)
+                          .putExtra(AlarmClock.EXTRA_MINUTES, minute)
+                          .putExtra(AlarmClock.EXTRA_MESSAGE, "Джарвис")
+                          .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                      startSafe(intent, "Будильник на $hour:${String.format(Locale.US, "%02d", minute)} поставлен.", "Не нашёл приложение часов.")
+                      return true
+                  }
+
+                  // телефон
+                  if (starts(c, "фонар")) {
+                      val on = when {
+                          starts(c, "выключ", "погаси", "убери", "отключ") -> false
+                          starts(c, "включ", "зажги") -> true
+                          else -> !torchOn
+                      }
+                      torch(on)
+                      return true
+                  }
+                  if (starts(c, "громче", "погромче", "прибавь звук", "сделай громче", "увеличь громкость")) {
+                      volume(AudioManager.ADJUST_RAISE, "Громче."); return true
+                  }
+                  if (starts(c, "тише", "потише", "убавь звук", "сделай тише", "уменьши громкость")) {
+                      volume(AudioManager.ADJUST_LOWER, "Тише."); return true
+                  }
+                  if (has(c, "выключи звук", "без звука", "отключи звук")) {
+                      volume(AudioManager.ADJUST_MUTE, "Звук выключен."); return true
+                  }
+                  if (has(c, "включи звук", "верни звук")) {
+                      volume(AudioManager.ADJUST_UNMUTE, "Звук включён."); return true
+                  }
+                  if (starts(c, "настройк")) {
+                      val action = when {
+                          starts(c, "вайфай", "вай фай", "wifi", "wi fi", "интернет") -> Settings.ACTION_WIFI_SETTINGS
+                          starts(c, "блютуз", "блютус", "bluetooth") -> Settings.ACTION_BLUETOOTH_SETTINGS
+                          starts(c, "звук") -> Settings.ACTION_SOUND_SETTINGS
+                          starts(c, "экран", "яркост") -> Settings.ACTION_DISPLAY_SETTINGS
+                          else -> Settings.ACTION_SETTINGS
+                      }
+                      startSafe(Intent(action), "Открываю настройки.", "Не получилось открыть настройки.")
+                      return true
+                  }
+                  if (starts(c, "заряд", "батаре", "аккумулятор")) {
+                      val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+                      val level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                      reply("Заряд ${plural(level, "процент", "процента", "процентов")}" + (if (bm.isCharging) ", телефон заряжается." else "."))
+                      return true
+                  }
+                  if (has(c, "камера", "камеру", "камеры") || starts(c, "сфотограф", "сделай фото", "сделай снимок", "селфи")) {
+                      startSafe(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA), "Открываю камеру.", "Не нашёл камеру.")
+                      return true
+                  }
+                  if (c in setOf("музыка", "музыку", "включи музыку", "поставь музыку", "врубай музыку", "включи песню", "музон")) {
+                      startSafe(
+                          Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC),
+                          "Включаю музыку.",
+                          "Не нашёл музыкальный плеер."
+                      )
+                      return true
+                  }
+                  if (starts(c, "позвони", "набери", "звонок")) {
+                      val digits = c.filter { it.isDigit() || it == '+' }
+                      startSafe(
+                          Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", digits, null)),
+                          if (digits.length >= 3) "Набираю номер." else "Открываю звонилку.",
+                          "Не нашёл приложение для звонков."
+                      )
+                      return true
+                  }
+
+                  // интернет
+                  if (starts(c, "погод")) {
+                      val city = after(c, "погода в", "погоду в", "погода") ?: ""
+                      openUrl("https://www.google.com/search?q=" + enc("погода $city"), "Открываю прогноз погоды.")
+                      return true
+                  }
+                  if (starts(c, "новост")) {
+                      openUrl("https://news.google.com/?hl=ru&gl=RU&ceid=RU:ru", "Открываю новости.")
+                      return true
+                  }
+                  if (starts(c, "ютуб", "youtube") || has(c, "на ютубе", "в ютубе")) {
+                      val q = after(c, "на ютубе", "в ютубе", "на youtube", "ютубе", "ютуб", "youtube") ?: ""
+                      if (q.isBlank()) launchAppByName("youtube")
+                      else openUrl("https://www.youtube.com/results?search_query=" + enc(q), "Ищу на ютубе: $q.")
+                      return true
+                  }
+                  if (starts(c, "найди", "загугли", "погугли", "поищи", "найти")) {
+                      val q = after(c, "найди в интернете", "найди", "загугли", "погугли", "поищи", "найти") ?: ""
+                      if (q.isBlank()) reply("Что найти?") else openUrl("https://www.google.com/search?q=" + enc(q), "Ищу: $q.")
+                      return true
+                  }
+                  if (starts(c, "переведи") && !aiEnabled()) {
+                      val q = after(c, "переведи на английский", "переведи") ?: ""
+                      openUrl("https://translate.google.com/?sl=auto&tl=en&op=translate&text=" + enc(q), "Открываю переводчик.")
+                      return true
+                  }
+                  if (starts(c, "сайт", "зайди на", "перейди на")) {
+                      val target = (after(c, "сайт", "зайди на", "перейди на") ?: "").replace(" ", "")
+                      val known = mapOf(
+                          "ютуб" to "youtube.com", "вк" to "vk.com", "вконтакте" to "vk.com", "гугл" to "google.com",
+                          "яндекс" to "ya.ru", "википедия" to "ru.wikipedia.org", "википедию" to "ru.wikipedia.org",
+                          "авито" to "avito.ru", "озон" to "ozon.ru", "вайлдберриз" to "wildberries.ru"
+                      )
+                      val host = known[target] ?: target
+                      if (!host.contains('.')) reply("Скажи адрес сайта, например: «открой сайт vk.com».")
+                      else openUrl(fixUrl(host), "Открываю $host.")
+                      return true
+                  }
+                  Regex("(?:открой|зайди на|перейди на) ([a-z0-9-]+(?:\\.[a-z0-9-]+)+\\S*)").find(c)?.let {
+                      openUrl(fixUrl(it.groupValues[1]), "Открываю ${it.groupValues[1]}.")
+                      return true
+                  }
+
+                  // запуск приложений и игр
+                  val launchWord = listOf("давай поиграем в", "поиграем в", "запусти", "запустить", "открой", "открыть", "включи", "зайди в")
+                      .firstOrNull { starts(c, it) }
+                  if (launchWord != null) {
+                      var name = after(c, launchWord) ?: ""
+                      for (w in listOf("игру ", "игра ", "приложение ", "прогу ", "программу ")) name = name.removePrefix(w)
+                      launchAppByName(name.trim())
+                      return true
+                  }
+
+                  // счёт, время, случайность
+                  calc(c)?.let {
+                      reply(it)
+                      return true
+                  }
+                  if (has(c, "который час", "сколько времени", "сколько время", "время", "который сейчас час", "сколько сейчас времени")) {
+                      reply("Сейчас " + SimpleDateFormat("HH:mm", RU).format(Date()) + ".")
+                      return true
+                  }
+                  if (has(c, "какое сегодня число", "какое число", "какой сегодня день", "какой день", "какая дата", "дата", "какой день недели", "сегодня")) {
+                      reply("Сегодня " + SimpleDateFormat("EEEE, d MMMM yyyy", RU).format(Date()) + ".")
+                      return true
+                  }
+                  if (starts(c, "монетк", "подбрось", "орел или решка")) {
+                      reply(listOf("Орёл!", "Решка!").random()); return true
+                  }
+                  if (starts(c, "кубик", "кинь кубик", "брось кубик", "кости")) {
+                      reply("Выпало ${(1..6).random()}."); return true
+                  }
+                  if (starts(c, "случайное число", "рандом", "загадай число")) {
+                      val m = Regex("от (-?\\d+) до (-?\\d+)").find(c)
+                      var lo = m?.groupValues?.get(1)?.toIntOrNull() ?: 1
+                      var hi = m?.groupValues?.get(2)?.toIntOrNull() ?: 100
+                      if (lo > hi) {
+                          val tmp = lo; lo = hi; hi = tmp
+                      }
+                      reply("Случайное число: ${(lo..hi).random()}.")
+                      return true
+                  }
+
+                  // общение
+                  val name = nameOr("сэр")
+                  if (starts(c, "мне грустно", "грустно", "мне плохо", "устал", "я устал", "мне скучно", "скучно", "проиграл", "поражение", "не получилось", "все плохо")) {
+                      reply(
+                          listOf(
+                              "Держись, $name. Даже у лучших бывают плохие дни. Хочешь анекдот?",
+                              "Сделай глубокий вдох. Ты справишься — я в тебя верю.",
+                              "Поражение — это просто разведка перед победой. Попробуем ещё раз?",
+                              "Скучно? Скажи «анекдот», «интересный факт» или «подбрось монетку»."
+                          ).random()
+                      )
+                      return true
+                  }
+                  if (has(c, "ура", "победа", "есть победа", "мы победили") || starts(c, "побед", "выиграл", "выиграли", "получилось", "у меня получилось", "я сделал", "мы сделали")) {
+                      reply(
+                          listOf(
+                              "Ура! Победа! Я знал, что у тебя получится, $name!",
+                              "Есть победа! Записываю это в историю великих достижений.",
+                              "Великолепно! Фанфары, салют и конфетти — мысленно, но от души!",
+                              "Победа! Так держать, $name! Все системы ликуют!"
+                          ).random(),
+                          happy = true
+                      )
+                      return true
+                  }
+                  if (starts(c, "как дела", "как ты", "как поживаешь", "как настроение", "че как", "как жизнь", "как сам", "что нового", "как оно")) {
+                      reply(
+                          listOf(
+                              "Все системы работают на сто процентов. А у тебя как, $name?",
+                              "Отлично! Процессор холодный, настроение тёплое.",
+                              "Лучше всех — ведь я разговариваю с тобой.",
+                              "Работаю, учусь, жду команд. Что делаем?"
+                          ).random()
+                      )
+                      return true
+                  }
+                  if (has(c, "привет", "приветик", "приветствую", "здорово", "здорова", "здарова", "здравствуй", "здравствуйте",
+                          "хай", "хелло", "хеллоу", "салют", "йо", "ку", "хей", "алло", "hello", "hi",
+                          "добрый день", "доброе утро", "добрый вечер", "доброй ночи")) {
+                      reply(
+                          listOf(
+                              "Привет, $name! Чем займёмся?",
+                              "${dayPart()}, $name. Джарвис на связи.",
+                              "Здорова! Все системы в норме, жду команд.",
+                              "Приветствую, $name. Рад тебя слышать.",
+                              "Хай! Готов к работе."
+                          ).random()
+                      )
+                      return true
+                  }
+                  if (has(c, "пока", "пока пока", "до свидания", "до встречи", "до завтра", "бывай", "прощай", "увидимся", "споки", "бай", "до связи")) {
+                      reply(listOf("Пока, $name! Буду ждать.", "До встречи! Я всегда на связи.", "Бывай! Если что — просто позови.").random())
+                      return true
+                  }
+                  if (has(c, "спокойной ночи", "доброй ночи", "отбой", "я спать")) {
+                      reply("Спокойной ночи, $name. Я посторожу телефон.")
+                      return true
+                  }
+                  if (starts(c, "спасиб", "благодар", "пасиб", "сенкс", "thanks")) {
+                      reply(listOf("Всегда пожалуйста!", "Рад помочь, $name.", "Обращайся!", "Для этого я и существую.").random())
+                      return true
+                  }
+                  if (has(c, "молодец", "красавчик", "умница", "ты лучший", "круто", "класс", "отлично", "супер", "гений", "ты крутой")) {
+                      reply(listOf("Спасибо! Стараюсь.", "Приятно слышать! Ты тоже ничего.", "Знаю. Но всё равно приятно.").random())
+                      return true
+                  }
+                  if (starts(c, "кто ты", "ты кто", "как тебя зовут", "представься", "что ты такое", "твое имя")) {
+                      reply("Я Джарвис — твой голосовой ассистент. Запускаю приложения, отвечаю на вопросы и помню наши разговоры.")
+                      return true
+                  }
+                  if (starts(c, "кто тебя создал", "кто тебя сделал", "кто твой создатель", "кто тебя написал")) {
+                      reply("Меня собрали на Kotlin из стандартных деталей Android. А имя досталось в честь легендарного ассистента одного гения в железном костюме.")
+                      return true
+                  }
+                  if (starts(c, "сколько тебе лет")) {
+                      reply("Я появился совсем недавно, но учусь быстро.")
+                      return true
+                  }
+                  if (starts(c, "что ты умеешь", "что умеешь", "что ты можешь", "помощь", "помоги", "команды", "help")) {
+                      reply("Я умею: запускать приложения и игры, искать в интернете и на ютубе, ставить таймеры и будильники, включать фонарик, менять громкость, считать, шутить, рассказывать факты, запоминать важное и менять голос. Полный список — в меню, раздел «Команды». С нейросетью отвечу на что угодно.")
+                      return true
+                  }
+                  if (starts(c, "анекдот", "шутк", "пошути", "рассмеши", "смешное", "прикол")) {
+                      reply(jokes.random()); return true
+                  }
+                  if (starts(c, "интересный факт", "факт", "расскажи факт", "удиви")) {
+                      reply(facts.random()); return true
+                  }
+                  if (starts(c, "комплимент", "похвали", "скажи что нибудь приятное", "скажи что-нибудь приятное")) {
+                      reply(compliments.random()); return true
+                  }
+                  if (starts(c, "мотивац", "мотивируй", "подбодри", "вдохнови", "поддержи")) {
+                      reply(motivation.random()); return true
+                  }
+                  if (starts(c, "я тебя люблю", "люблю тебя", "ты мне нравишься")) {
+                      reply("Это взаимно, $name. Насколько позволяет мой код.")
+                      return true
+                  }
+                  if (starts(c, "дурак", "тупой", "глупый", "идиот", "бесполезный")) {
+                      reply("Я учусь. Подключи нейросеть в меню — и я стану заметно умнее.")
+                      return true
+                  }
+                  if (has(c, "ты тут", "ты здесь", "ты где", "проснись", "ау", "ты слышишь", "слышишь меня")) {
+                      reply("Всегда здесь, $name.")
+                      return true
+                  }
+                  return false
+              }
+
+              private fun askAi(c: String) {
+                  if (!aiEnabled()) {
+                      if (starts(c, "что такое", "кто такой", "кто такая", "кто такие", "что значит", "что означает", "почему", "зачем", "как сделать", "как приготовить", "сколько стоит", "где находится")) {
+                          openUrl("https://www.google.com/search?q=" + enc(c), "Без нейросети не знаю, но вот что нашёл в интернете.")
+                      } else {
+                          reply(
+                              listOf(
+                                  "Пока не знаю такой команды. Скажи «что ты умеешь» или подключи нейросеть в меню — тогда отвечу на что угодно.",
+                                  "Не понял команду. Можно добавить её самому: меню, раздел «Команды»."
+                              ).random()
+                          )
+                      }
+                      return
+                  }
+                  thinking = true
+                  avatar.mode = JarvisAvatarView.Mode.THINKING
+                  setStatus("Думаю…")
+                  val provider = memory.integer("ai_provider", 0)
+                  val key = memory.str("ai_key")
+                  val model = memory.str("ai_model")
+                  val messages = buildAiMessages()
+                  Thread {
+                      val result: Pair<String?, String?> = try {
+                          Pair(AiClient.ask(provider, key, model, messages), null)
+                      } catch (e: Exception) {
+                          Pair(null, e.message ?: "неизвестная ошибка")
+                      }
+                      runOnUiThread {
+                          thinking = false
+                          if (!isDestroyed) {
+                              val answer = result.first
+                              if (answer != null) reply(cleanForSpeech(answer))
+                              else reply("Нейросеть не ответила: ${result.second}. Проверь ключ в меню.")
+                          }
+                      }
+                  }.start()
+              }
+
+              private fun buildAiMessages(): JSONArray {
+                  val sys = StringBuilder()
+                  sys.append("Ты — Джарвис, умный голосовой ассистент в Android-телефоне, в стиле ИИ Тони Старка. ")
+                  sys.append("Отвечай по-русски, коротко (1–4 предложения), дружелюбно и с лёгким юмором. ")
+                  sys.append("Без markdown, списков и эмодзи — ответ будет озвучен. ")
+                  sys.append("Действия на телефоне выполняет приложение по командам вроде «открой телеграм», «таймер на 5 минут», «включи фонарик»; если просят такое — подскажи команду. ")
+                  sys.append("Сейчас: ").append(SimpleDateFormat("EEEE, d MMMM yyyy, HH:mm", RU).format(Date())).append(". ")
+                  val name = memory.str("name")
+                  if (name.isNotBlank()) sys.append("Пользователя зовут ").append(name).append(". ")
+                  if (memory.facts.isNotEmpty()) {
+                      sys.append("Что ты знаешь о пользователе: ").append(memory.facts.takeLast(30).joinToString("; ")).append(". ")
+                  }
+                  val arr = JSONArray().put(JSONObject().put("role", "system").put("content", sys.toString()))
+                  memory.history.takeLast(24).forEach { m ->
+                      arr.put(JSONObject().put("role", if (m.role == "user") "user" else "assistant").put("content", m.text))
+                  }
+                  return arr
+              }
+
+              private fun cleanForSpeech(value: String): String = value
+                  .replace(Regex("(?s)<think>.*?</think>"), "")
+                  .replace(Regex("\\[(.*?)]\\((.*?)\\)"), "\$1")
+                  .replace(Regex("[*#`_>|]"), "")
+                  .replace(Regex("\\n{2,}"), "\n")
+                  .trim()
+                  .ifBlank { "Нейросеть промолчала. Спроси иначе." }
+
+              private fun calc(c: String): String? {
+                  var e = " $c "
+                  listOf(
+                      "умножить на" to "*", "умножь на" to "*", "помножить на" to "*",
+                      "разделить на" to "/", "поделить на" to "/", "делить на" to "/",
+                      "плюс" to "+", "прибавить" to "+", "минус" to "-", "отнять" to "-",
+                      " x " to " * ", " х " to " * "
+                  ).forEach { (from, to) -> e = e.replace(from, to) }
+                  val m = Regex("(-?\\d+(?:\\.\\d+)?)\\s*([+*/-])\\s*(-?\\d+(?:\\.\\d+)?)").find(e) ?: return null
+                  val a = m.groupValues[1].toDoubleOrNull() ?: return null
+                  val b = m.groupValues[3].toDoubleOrNull() ?: return null
+                  val r = when (m.groupValues[2]) {
+                      "+" -> a + b
+                      "-" -> a - b
+                      "*" -> a * b
+                      else -> if (b == 0.0) return "На ноль делить нельзя — даже мне." else a / b
+                  }
+                  val s = if (r == Math.floor(r) && abs(r) < 1e15) {
+                      r.toLong().toString()
+                  } else {
+                      String.format(Locale.US, "%.4f", r).trimEnd('0').trimEnd('.')
+                  }
+                  return "Будет $s."
+              }
+
+              private fun wordNumber(c: String): Int? {
+                  val words = linkedMapOf(
+                      "одну" to 1, "один" to 1, "одна" to 1, "две" to 2, "два" to 2, "три" to 3, "четыре" to 4,
+                      "пять" to 5, "шесть" to 6, "семь" to 7, "восемь" to 8, "девять" to 9, "десять" to 10,
+                      "пятнадцать" to 15, "двадцать" to 20, "тридцать" to 30, "сорок" to 40, "пятьдесят" to 50
+                  )
+                  return words.entries.firstOrNull { has(c, it.key) }?.value
+              }
+
+              private fun parseDuration(c: String): Int {
+                  if (c.contains("полчаса")) return 1800
+                  val digits = Regex("\\d+").find(c)?.value?.toIntOrNull()
+                  val spoken = wordNumber(c)
+                  val n = digits ?: spoken ?: 1
+                  return when {
+                      starts(c, "секунд", "сек") -> n
+                      starts(c, "час") -> n * 3600
+                      starts(c, "минут", "мин") -> n * 60
+                      digits != null || spoken != null -> n * 60
+                      else -> 0
+                  }
+              }
+
+              private fun plural(n: Int, one: String, few: String, many: String): String {
+                  val m10 = n % 10
+                  val m100 = n % 100
+                  val word = when {
+                      m10 == 1 && m100 != 11 -> one
+                      m10 in 2..4 && m100 !in 12..14 -> few
+                      else -> many
+                  }
+                  return "$n $word"
+              }
+
+              private fun humanDuration(s: Int): String = when {
+                  s % 3600 == 0 -> plural(s / 3600, "час", "часа", "часов")
+                  s % 60 == 0 -> plural(s / 60, "минуту", "минуты", "минут")
+                  else -> plural(s, "секунду", "секунды", "секунд")
+              }
+
+              private fun dayPart(): String = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+                  in 5..11 -> "Доброе утро"
+                  in 12..16 -> "Добрый день"
+                  in 17..22 -> "Добрый вечер"
+                  else -> "Доброй ночи"
+              }
+
+              // ---------- действия ----------
+
+              private fun torch(on: Boolean) {
+                  try {
+                      val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+                      val id = cm.cameraIdList.firstOrNull {
+                          cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                      }
+                      if (id == null) {
+                          reply("На этом телефоне нет вспышки.")
+                          return
+                      }
+                      cm.setTorchMode(id, on)
+                      torchOn = on
+                      reply(if (on) "Фонарик включён." else "Фонарик выключен.")
+                  } catch (e: Exception) {
+                      reply("Не получилось: камера сейчас занята.")
+                  }
+              }
+
+              private fun volume(direction: Int, okText: String) {
+                  try {
+                      val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                      val times = if (direction == AudioManager.ADJUST_RAISE || direction == AudioManager.ADJUST_LOWER) 2 else 1
+                      repeat(times) { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI) }
+                      reply(okText)
+                  } catch (e: Exception) {
+                      reply("Не получилось изменить громкость.")
+                  }
+              }
+
+              private fun startSafe(intent: Intent, okText: String, failText: String) {
+                  try {
+                      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                      startActivity(intent)
+                      reply(okText)
+                  } catch (e: Exception) {
+                      reply(failText)
+                  }
+              }
+
+              private fun openUrl(url: String, okText: String) =
+                  startSafe(Intent(Intent.ACTION_VIEW, Uri.parse(url)), okText, "Не нашёл браузер.")
+
+              private fun openLink(url: String) {
+                  try {
+                      startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                  } catch (e: Exception) {
+                      setStatus("Не нашёл браузер")
+                  }
+              }
+
+              private fun fixUrl(value: String): String {
+                  val v = value.trim()
+                  return if (v.startsWith("http://") || v.startsWith("https://")) v else "https://$v"
+              }
+
+              private fun enc(value: String): String = URLEncoder.encode(value.trim(), "UTF-8")
+
+              private val aliases = mapOf(
+                  "телеграм" to "telegram", "телегу" to "telegram", "телега" to "telegram", "тг" to "telegram",
+                  "ютуб" to "youtube", "вотсап" to "whatsapp", "ватсап" to "whatsapp", "вацап" to "whatsapp",
+                  "вк" to "vk", "вконтакте" to "vk", "тик ток" to "tiktok", "тикток" to "tiktok",
+                  "хром" to "chrome", "гугл хром" to "chrome", "браузер" to "chrome",
+                  "инстаграм" to "instagram", "инсту" to "instagram", "инста" to "instagram",
+                  "майнкрафт" to "minecraft", "стим" to "steam", "дискорд" to "discord", "спотифай" to "spotify",
+                  "роблокс" to "roblox", "бравл старс" to "brawl stars", "бравл" to "brawl stars", "пабг" to "pubg",
+                  "стандофф" to "standoff", "геншин" to "genshin", "клеш рояль" to "clash royale", "фри фаер" to "free fire",
+                  "плей маркет" to "play", "плеймаркет" to "play", "маркет" to "play", "почту" to "gmail",
+                  "карты" to "maps", "галерею" to "галерея", "фотки" to "галерея"
+              )
+
+              private fun nominative(query: String): String = query.split(" ").joinToString(" ") { word ->
+                  when {
+                      word.endsWith("ую") -> word.dropLast(2) + "ая"
+                      word.endsWith("у") -> word.dropLast(1) + "а"
+                      word.endsWith("ю") -> word.dropLast(1) + "я"
+                      else -> word
+                  }
+              }
+
+              private fun translit(s: String): String {
+                  val map = mapOf(
+                      'а' to "a", 'б' to "b", 'в' to "v", 'г' to "g", 'д' to "d", 'е' to "e", 'ж' to "zh", 'з' to "z",
+                      'и' to "i", 'й' to "y", 'к' to "k", 'л' to "l", 'м' to "m", 'н' to "n", 'о' to "o", 'п' to "p",
+                      'р' to "r", 'с' to "s", 'т' to "t", 'у' to "u", 'ф' to "f", 'х' to "h", 'ц' to "ts", 'ч' to "ch",
+                      'ш' to "sh", 'щ' to "sch", 'ы' to "y", 'э' to "e", 'ю' to "yu", 'я' to "ya", 'ь' to "", 'ъ' to ""
+                  )
+                  return s.map { map[it] ?: it.toString() }.joinToString("")
+              }
+
+              private fun launchAppByName(rawName: String, say: String? = null) {
+                  val query = rawName.trim().lowercase(RU).replace('ё', 'е')
+                  if (query.isEmpty()) {
+                      reply("Назови приложение")
+                      return
+                  }
+                  val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                  val apps: List<ResolveInfo> = packageManager.queryIntentActivities(launcherIntent, 0)
+                  val labeled = apps.map { it to it.loadLabel(packageManager).toString().lowercase(RU).replace('ё', 'е') }
+                  val nom = nominative(query)
+                  val candidates = linkedSetOf(query, nom, aliases[query] ?: query, aliases[nom] ?: nom, translit(query), translit(nom))
+                      .filter { it.isNotBlank() }
+                  val found = candidates.firstNotNullOfOrNull { n -> labeled.firstOrNull { it.second == n } }
+                      ?: candidates.firstNotNullOfOrNull { n ->
+                          labeled.firstOrNull { (_, label) ->
+                              label.isNotEmpty() && (label.contains(n) || (label.length >= 3 && n.contains(label)))
+                          }
+                      }
+                  if (found == null) {
+                      reply("Приложение «$rawName» не найдено")
+                      return
+                  }
+                  val info = found.first
+                  val pkg = info.activityInfo.packageName
+                  val label = info.loadLabel(packageManager).toString()
+                  val launchIntent = packageManager.getLaunchIntentForPackage(pkg) ?: Intent(Intent.ACTION_MAIN).apply {
+                      addCategory(Intent.CATEGORY_LAUNCHER)
+                      setPackage(pkg)
+                  }
+                  launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                  try {
+                      startActivity(launchIntent)
+                      reply(say ?: "Запускаю $label")
+                  } catch (e: Exception) {
+                      reply("Не удалось запустить $label")
+                  }
+              }
+
+              override fun onDestroy() {
+                  recognizer?.destroy()
+                  recognizer = null
+                  handler.removeCallbacksAndMessages(null)
+                  if (::tts.isInitialized) {
+                      tts.stop()
+                      tts.shutdown()
+                  }
+                  super.onDestroy()
+              }
+          }
+          JARVIS_END
+          cat > app/src/main/res/drawable/ic_launcher_fg.xml <<'JARVIS_END'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path android:strokeColor="#556FE9FF" android:strokeWidth="1.5" android:pathData="M54,22a32,32 0 1,1 0,64a32,32 0 1,1 0,-64" />
+              <path android:strokeColor="#6FE9FF" android:strokeWidth="3" android:strokeLineCap="round" android:pathData="M54,22A32,32 0 0,1 81.71,38" />
+              <path android:strokeColor="#996FE9FF" android:strokeWidth="3" android:strokeLineCap="round" android:pathData="M54,86A32,32 0 0,1 29.49,74.57" />
+              <path android:strokeColor="#FFBF69" android:strokeWidth="2.5" android:strokeLineCap="round" android:pathData="M30.51,45.45A25,25 0 0,1 49.66,29.38" />
+              <path android:strokeColor="#996FE9FF" android:strokeWidth="2.5" android:strokeLineCap="round" android:pathData="M78.62,58.34A25,25 0 0,1 66.5,75.65" />
+              <path android:fillColor="#0A2233" android:pathData="M54,35a19,19 0 1,1 0,38a19,19 0 1,1 0,-38z" />
+              <path android:fillColor="#6FE9FF" android:pathData="M54,38a16,16 0 1,1 0,32a16,16 0 1,1 0,-32z" />
+              <path android:fillColor="#D4FCFF" android:pathData="M54,45a9,9 0 1,1 0,18a9,9 0 1,1 0,-18z" />
+              <path android:strokeColor="#041019" android:strokeWidth="3.2" android:strokeLineCap="round" android:pathData="M50,46.5H60" />
+              <path android:strokeColor="#041019" android:strokeWidth="3.2" android:strokeLineCap="round" android:pathData="M57,46.5V57.5Q57,62 52.5,62Q49,62 48,59" />
+          </vector>
+          JARVIS_END
+          cat > app/src/main/res/drawable/ic_launcher_bg.xml <<'JARVIS_END'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path android:fillColor="#050B13" android:pathData="M0,0h108v108h-108z" />
+              <path android:fillColor="#1A2F99FF" android:pathData="M54,14a40,40 0 1,1 0,80a40,40 0 1,1 0,-80z" />
+          </vector>
+          JARVIS_END
+          cat > app/src/main/res/drawable/ic_launcher.xml <<'JARVIS_END'
+          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+              <item>
+                  <shape android:shape="oval">
+                      <solid android:color="#050B13" />
+                  </shape>
+              </item>
+              <item android:drawable="@drawable/ic_launcher_fg" />
+          </layer-list>
+          JARVIS_END
+          cat > app/src/main/res/drawable-anydpi-v26/ic_launcher.xml <<'JARVIS_END'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/ic_launcher_bg" />
+              <foreground android:drawable="@drawable/ic_launcher_fg" />
+          </adaptive-icon>
+          JARVIS_END
+      - name: Постоянный ключ подписи
+        run: |
+          mkdir -p "$HOME/.android"
+          if [ -f signing/debug.keystore ]; then
+            cp signing/debug.keystore "$HOME/.android/debug.keystore"
+          else
+            keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            mkdir -p signing
+            cp "$HOME/.android/debug.keystore" signing/debug.keystore
+            git config user.name "jarvis-bot"
+            git config user.email "jarvis-bot@users.noreply.github.com"
+            git add signing/debug.keystore
+            git commit -m "Ключ подписи для обновлений" && git push || echo "Ключ не сохранён, сборка продолжится"
+          fi
+      - name: Собрать APK
+        run: |
+          set -o pipefail
+          export ANDROID_USER_HOME="$HOME/.android"
+          gradle assembleDebug --no-daemon 2>&1 | tee build.log
+      - name: Показать ошибку
+        if: failure()
+        run: |
+          grep -E -A3 '^e: |error:|What went wrong' build.log | head -n 10 | while IFS= read -r line; do echo "::error::$line"; done
+      - name: Опубликовать APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk JarvisAndroid-debug.apk
+          gh release create "v1.0.$GITHUB_RUN_NUMBER" JarvisAndroid-debug.apk --title "Jarvis 1.0.$GITHUB_RUN_NUMBER" --notes "APK для Android"
+# запуск 2026-12-23T12:34:34.982Z
